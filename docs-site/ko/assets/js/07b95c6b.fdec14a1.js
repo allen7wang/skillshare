@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkwebsite=self.webpackChunkwebsite||[]).push([["2604"],{60209(e){e.exports=JSON.parse('{"metadata":{"permalink":"/skillshare-web/docs-site/ko/blog","page":1,"postsPerPage":10,"totalPages":1,"totalCount":6,"blogDescription":"\uBE14\uB85C\uADF8","blogTitle":"\uBE14\uB85C\uADF8"}}')}}]);

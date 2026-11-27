@@ -1,3 +1,0 @@
-run: ["node", "convert.js"]
-output_ext: toml
-description: "Markdown slash-command (Claude/Cursor style) → Gemini CLI TOML command"

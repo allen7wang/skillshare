@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en" data-theme="playful">
+  <head><base href="/skillshare-web/">
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="./app-icon.png" />
+    <link rel="shortcut icon" type="image/png" href="./app-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f6f3" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Skillshare" />
+    <title>Skillshare Web Dashboard</title>
+    <!-- Body text uses the system font. Kalam is only for Playful headings. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&display=swap" rel="stylesheet" />
+    <script>
+      // FOUC prevention: handle Clean theme + dark mode before first paint
+      // Default is Playful (already set on <html>); only remove for explicit Clean
+      // URL ?theme= param overrides localStorage (values: dark, light, playful, clean)
+      (function() {
+        var p = new URLSearchParams(location.search).get('theme');
+        if (p) {
+          p = p.toLowerCase();
+          if (p === 'dark' || p === 'light') localStorage.setItem('skillshare-theme-preference', p);
+          if (p === 'playful' || p === 'clean') localStorage.setItem('skillshare-style', p);
+        }
+        var style = localStorage.getItem('skillshare-style');
+        var pref = localStorage.getItem('skillshare-theme-preference');
+        if (style === 'clean') {
+          document.documentElement.removeAttribute('data-theme');
+        }
+        var dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) document.documentElement.classList.add('dark');
+      })();
+    </script>
+    <script type="module" crossorigin src="/skillshare-web/assets/index-D5WvM2nc.js"></script>
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/rolldown-runtime-hePW80VL.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/vendor-react-CR5VJ85Q.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/vendor-tanstack-query-B5YPc4r6.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/PageHeader-DLtvaEGq.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/format-27zdlZPG.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/copy-CJ2ZNUlE.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/Button-Lwb74j-E.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/Checkbox-CDn9Jq1L.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/DialogShell-CcCGtydp.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/resourceNames-08tdP2NB.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/browser-VrW0r688.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/hooksView-C6dWL7kA.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/mcpView-wqIRP8Ty.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/auditCache-BLOaqfZ-.js">
+    <link rel="modulepreload" crossorigin href="/skillshare-web/assets/queryEvents-BexBRC2C.js">
+    <link rel="stylesheet" crossorigin href="/skillshare-web/assets/index-BTLIBoQS.css">
+  <script>window.__PAGES_BASE__="/skillshare-web";</script></head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

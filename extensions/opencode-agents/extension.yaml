@@ -1,2 +1,0 @@
-run: ["node", "convert.js"]
-description: "Markdown subagent (Claude style) → OpenCode agent"

@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkwebsite=self.webpackChunkwebsite||[]).push([["3220"],{1912(s){s.exports=JSON.parse('{"blogBasePath":"/skillshare-web/docs-site/zh-Hant/blog","blogTitle":"Blog","authorsListPath":"/skillshare-web/docs-site/zh-Hant/blog/authors"}')}}]);

@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkwebsite=self.webpackChunkwebsite||[]).push([["2862"],{34020(e){e.exports=JSON.parse('{"authors":[{"name":"runkids","title":"Creator of skillshare","url":"https://github.com/runkids","imageURL":"https://github.com/runkids.png","key":"runkids","page":null,"count":6}]}')}}]);

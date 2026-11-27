@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkwebsite=self.webpackChunkwebsite||[]).push([["2799"],{96867(e){e.exports=JSON.parse('{"metadata":{"permalink":"/skillshare-web/docs-site/zh-Hant/blog","page":1,"postsPerPage":10,"totalPages":1,"totalCount":6,"blogDescription":"\u90E8\u843D\u683C","blogTitle":"\u90E8\u843D\u683C"}}')}}]);
