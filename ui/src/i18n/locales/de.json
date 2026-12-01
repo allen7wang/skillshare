@@ -1015,6 +1015,8 @@
   "resources.search.clear": "Suche löschen",
   "resources.search.agents": "Agents suchen",
   "resources.collections.label": "Sammlung",
+  "resources.collections.readOnly": "Ressourcen in einer Sammlung sind schreibgeschützt. Wähle „Alle Ressourcen“, um Änderungen vorzunehmen.",
+  "resources.collections.unavailableView": "Die Sammlung „{name}“ ist für diese Quelle nicht verfügbar.",
   "resources.collections.new": "Neue Sammlung",
   "resources.collections.edit": "Sammlung bearbeiten",
   "resources.collections.all": "Alle Ressourcen",

@@ -1015,6 +1015,8 @@
   "resources.search.clear": "Limpar busca",
   "resources.search.agents": "Buscar agentes",
   "resources.collections.label": "Coleção",
+  "resources.collections.readOnly": "Os recursos de uma coleção são somente leitura. Selecione “Todos os recursos” para fazer alterações.",
+  "resources.collections.unavailableView": "A coleção “{name}” não está disponível para esta origem.",
   "resources.collections.new": "Nova coleção",
   "resources.collections.edit": "Editar coleção",
   "resources.collections.all": "Todos os recursos",

@@ -253,6 +253,8 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const collectionStore = useResourceCollections(collectionKey);
   const [collectionChoice, setCollectionChoice] = useState<{ key: string; name: string } | null>(null);
   const [collectionEdit, setCollectionEdit] = useState<CollectionEditor | null>(null);
+  // Keep the chosen view read-only even if its storage or source disappears.
+  const collectionView = collectionChoice !== null;
   const activeCollection = collectionChoice?.key === collectionKey
     ? collectionStore.collections?.find((c) => c.name === collectionChoice?.name)
     : undefined;
@@ -321,14 +323,15 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   // The tree view selects folders and skills by row id, apart from the list's checkboxes.
   const [treeSel, setTreeSel] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [resourceMenu, setMenu] = useState<MenuState | null>(null);
+  const menu = collectionView ? null : resourceMenu;
   const [uninstalling, setUninstalling] = useState<Skill[] | null>(null);
   // Skills picked for the move dialog (with how many selected ones cannot move), or a whole folder.
   const [moving, setMoving] = useState<{ skills?: Skill[]; folder?: string; skipped?: number } | null>(null);
   const [confirmDisable, setConfirmDisable] = useState<string[] | null>(null);
-  const selectionWorkset = useMemo(() => activeCollection
-    ? JSON.stringify([collectionKey, activeCollection.name, activeCollection.members])
-    : '', [activeCollection, collectionKey]);
+  const selectionWorkset = useMemo(() => collectionChoice
+    ? JSON.stringify([collectionChoice, activeCollection?.members])
+    : '', [collectionChoice, activeCollection]);
   const [lastSelectionWorkset, setLastSelectionWorkset] = useState(selectionWorkset);
   // Also reset before rendering when another tab changes or removes the active
   // collection, since a selected tree folder could otherwise expand its scope.
@@ -338,16 +341,23 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
     setTreeSel(new Set());
     setAnchor(null);
     setMenu(null);
+    setConfirmDisable(null);
+    setMoving(null);
+    setUninstalling(null);
+    setUnlinking(null);
+    setLinkOpen(false);
+    setSyncOpen(false);
   }
 
   const all = data?.resources ?? EMPTY;
   const items = useMemo(() => all.filter((s) => s.kind === kind), [all, kind]);
   const installedPaths = useMemo(() => new Set(items.map((s) => s.relPath)), [items]);
   const collectionItems = useMemo(() => {
-    if (!activeCollection) return items;
+    if (!collectionView) return items;
+    if (!activeCollection) return EMPTY;
     const members = new Set(activeCollection.members);
     return items.filter((s) => members.has(s.relPath));
-  }, [items, activeCollection]);
+  }, [items, activeCollection, collectionView]);
   const sourceLinks = useMemo(() => isAgent ? [] : data?.sourceLinks ?? [], [isAgent, data?.sourceLinks]);
   const linkNames = useMemo(() => sourceLinks.map((l) => l.name), [sourceLinks]);
 
@@ -371,7 +381,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const updateCount = useMemo(() => countUpdates(checks, updateUnits(all, kind, data?.linked_repos)), [checks, all, kind, data?.linked_repos]);
   const query = search.trim();
   const isGlob = /[*?]/.test(query);
-  const filtering = query !== '' || source !== 'all' || status !== 'all' || activeTarget !== 'all' || activeFolder !== null || !!activeCollection;
+  const filtering = query !== '' || source !== 'all' || status !== 'all' || activeTarget !== 'all' || activeFolder !== null || collectionView;
   // Standalone links have no skills to match a filter, so they only show unfiltered.
   const shownLinks = useMemo(() => filtering ? [] : sourceLinks, [filtering, sourceLinks]);
 
@@ -573,9 +583,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
     setLimit(STEP);
   };
   const clearFilters = () => {
-    setSearch(''); setSource('all'); setStatus('all'); setFolder(null);
-    if (activeCollection) chooseCollection('');
-    else { setCollectionChoice(null); setLimit(STEP); }
+    setSearch(''); setSource('all'); setStatus('all'); setTarget('all'); setFolder(null); setLimit(STEP);
   };
 
   const openCollection = (collection: ResourceCollection | null) => {
@@ -666,7 +674,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   /* -- Rendering helpers -- */
 
   const status$ = (tone: Tone, label: string) => <span className={`ss-st ${tone}`}>{label}</span>;
-  const actionsButton = (s: Skill) => (
+  const actionsButton = (s: Skill) => !collectionView && (
     <button type="button" className="ss-ib" aria-label={t('resources.table.actions')} onClick={(e) => openItemMenu(e, s)}>
       <Ellipsis size={16} />
     </button>
@@ -718,7 +726,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
     const Icon = g.link ? Link2 : SOURCE_ICON[g.source];
     const meta = [g.link?.warning ?? groupCount(`g:${g.key}`, g.items.length), g.repo && !g.link ? g.items[0].branch : ''];
     return (
-      <div key={`g:${g.key}`} className={asLabel ? 'ss-gl' : 'ss-gh'} onContextMenu={g.link ? undefined : (e) => openGroupMenu(e, g.repo)}>
+      <div key={`g:${g.key}`} className={asLabel ? 'ss-gl' : 'ss-gh'} onContextMenu={collectionView || g.link ? undefined : (e) => openGroupMenu(e, g.repo)}>
         {!asLabel && groupToggle(g.key, g.link?.name ?? formatTrackedRepoName(g.repo ?? SOURCE_LABEL[g.source]))}
         <Icon size={15} className="shrink-0 text-ink-2" />
         {g.link ? <b className="font-mono">{g.link.name}</b> : g.repo ? <b className="font-mono">{formatTrackedRepoName(g.repo)}</b> : <b>{SOURCE_LABEL[g.source]}</b>}
@@ -727,7 +735,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
         {g.link && <span className="min-w-0 truncate font-mono text-xs text-ink-3" title={g.link.target}>{g.link.target}</span>}
         <span className="shrink-0 text-ink-3">{meta.filter(Boolean).join(' · ')}</span>
         <span className="flex-1" />
-        {!isAgent && (g.link ? unlinkButton(g.link) : g.repo && repoActions(g.repo))}
+        {!collectionView && !isAgent && (g.link ? unlinkButton(g.link) : g.repo && repoActions(g.repo))}
       </div>
     );
   };
@@ -735,7 +743,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const folderName = (key: string) => (key === '' ? t('resources.folder.root') : formatTrackedRepoName(key));
 
   // A plain folder: not the source root, a tracked repo or a followed link.
-  const movable = (g: FolderGroup) => !isAgent && canMoveFolder(g.key, g, linkNames);
+  const movable = (g: FolderGroup) => !collectionView && !isAgent && canMoveFolder(g.key, g, linkNames);
 
   const folderHead = (g: FolderGroup, asLabel: boolean) => (
     <div key={`f:${g.key}`} className={asLabel ? 'ss-gl' : 'ss-gh'} onContextMenu={movable(g) ? (e) => openFolderMenu(e, g.key) : undefined}>
@@ -746,7 +754,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
       {g.repo && !g.link && repoOrigin(g.key, g.items)}
       {g.link && <span className="min-w-0 truncate font-mono text-xs text-ink-3" title={g.link.target}>{g.link.target}</span>}
       <span className="shrink-0 text-ink-3">{g.link?.warning ?? groupCount(`f:${g.key}`, g.items.length)}</span>
-      {g.link && !isAgent && <><span className="flex-1" />{unlinkButton(g.link)}</>}
+      {g.link && !collectionView && !isAgent && <><span className="flex-1" />{unlinkButton(g.link)}</>}
       {movable(g) && (
         <>
           <span className="flex-1" />
@@ -801,7 +809,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
       <div
         key={s.flatName}
         className={`ss-r ${selected.has(s.flatName) ? 'sel' : ''}`}
-        onContextMenu={(e) => openItemMenu(e, s)}
+        onContextMenu={collectionView ? undefined : (e) => openItemMenu(e, s)}
       >
         {selectBox(s)}
         <span className="flex flex-col min-w-0 flex-1 gap-px">
@@ -834,7 +842,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
       <div
         key={s.flatName}
         className={`ss-nr ${selected.has(s.flatName) ? 'sel' : ''}`}
-        onContextMenu={(e) => openItemMenu(e, s)}
+        onContextMenu={collectionView ? undefined : (e) => openItemMenu(e, s)}
       >
         {depth > 0 && <span aria-hidden className="shrink-0 -mr-2.5" style={{ width: depth * 24 }} />}
         {selectBox(s)}
@@ -888,7 +896,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
         key={s.flatName}
         className={`ss-tile cursor-pointer ${selected.has(s.flatName) ? 'sel' : ''}`}
         onClick={(e) => openRow(e, s)}
-        onContextMenu={(e) => openItemMenu(e, s)}
+        onContextMenu={collectionView ? undefined : (e) => openItemMenu(e, s)}
       >
         <div className="hd flex items-center gap-2.5">
           {selectBox(s)}
@@ -921,7 +929,15 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const shown = Math.min(limit, total);
   let content: React.ReactNode;
 
-  if (filtered.length === 0 && shownLinks.length === 0) {
+  if (collectionView && collectionItems.length === 0) {
+    content = (
+      <EmptyState
+        icon={Search}
+        title={activeCollection ? t('resources.collections.empty') : t('resources.collections.unavailableView', { name: collectionChoice.name })}
+        action={<Button variant="secondary" size="sm" onClick={() => chooseCollection('')}>{t('resources.collections.all')}</Button>}
+      />
+    );
+  } else if (filtered.length === 0 && shownLinks.length === 0) {
     content = items.length === 0 ? (
       <EmptyState
         icon={isAgent ? Bot : Puzzle}
@@ -983,8 +999,8 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
             onSelect={selectNode}
             onToggleFolder={toggleCollapsed}
             onOpen={(s) => navigate(resourceHref(s))}
-            renderUnlink={unlinkButton}
-            onContextMenu={isAgent ? undefined : (e, row) => {
+            renderUnlink={collectionView ? undefined : unlinkButton}
+            onContextMenu={collectionView || isAgent ? undefined : (e, row) => {
               if (row.type === 'item') openItemMenu(e, row.skill);
               else if (row.repo && !row.node.link) openGroupMenu(e, row.node.path);
               else if (canMoveFolder(row.node.path, row.node, linkNames)) openFolderMenu(e, row.node.path);
@@ -995,16 +1011,14 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
           <TreeDetailPane
             kind={kind}
             subject={subject}
+            readOnly={collectionView}
             busy={toggleMany.isPending || toggleOne.isPending}
             onToggleAll={(list, enable) => toggleMany.mutate({ names: list.map((s) => s.flatName), enable })}
             onToggleOne={(s) => toggleOne.mutate({ s, disable: !s.disabled })}
             onSetTargets={(e) => {
               const point = menuPoint(e);
               if (subject.type === 'folder') {
-                // In a virtual workset, the pane summarizes only its displayed
-                // resources. Never expand that target change to a physical folder.
-                if (activeCollection) setMenu({ mode: 'bulk', names: subject.skills.map((s) => s.flatName), point });
-                else setMenu({ mode: 'folder', path: subject.node.path, summary: summarize(skillsUnder(subject.node)), point });
+                setMenu({ mode: 'folder', path: subject.node.path, summary: summarize(skillsUnder(subject.node)), point });
               }
               else if (subject.type === 'skill') setMenu({ mode: 'skill', skill: subject.skill, point });
               else if (subject.type === 'multi') setMenu({ mode: 'bulk', names: subject.skills.map((s) => s.flatName), point });
@@ -1082,23 +1096,27 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
         subtitle={isAgent ? t('resources.agents.subtitle') : t('resources.skills.subtitle', { count: items.length })}
         actions={tab === 'installed' && (
           <>
-            <Button variant="secondary" onClick={() => setSyncOpen(true)}>
-              <RefreshCw size={15} />
-              {t(`syncPreview.title.${kind}`)}
-              {syncPending && <span className="size-1.5 rounded-full bg-warn" role="img" aria-label={t('plugins.pending')} />}
-            </Button>
-            {!isAgent && <Link to="/hubs" className="ss-btn">{t('hubs.title')}</Link>}
-            <span className="ss-btnpair">
-              <Button variant="primary" data-tour="install-button" onClick={() => setInstall('url')}>
-                <Download size={15} />
-                {t('resources.install')}
+            {!collectionView && (
+              <Button variant="secondary" onClick={() => setSyncOpen(true)}>
+                <RefreshCw size={15} />
+                {t(`syncPreview.title.${kind}`)}
+                {syncPending && <span className="size-1.5 rounded-full bg-warn" role="img" aria-label={t('plugins.pending')} />}
               </Button>
-              {!isAgent && (
-                <Button variant="primary" aria-label={t('resources.moreWays')} aria-haspopup="menu" onClick={(e) => setMenu({ mode: 'add', point: menuPoint(e, 'end') })}>
-                  <ChevronDown size={15} />
+            )}
+            {!isAgent && <Link to="/hubs" className="ss-btn">{t('hubs.title')}</Link>}
+            {!collectionView && (
+              <span className="ss-btnpair">
+                <Button variant="primary" data-tour="install-button" onClick={() => setInstall('url')}>
+                  <Download size={15} />
+                  {t('resources.install')}
                 </Button>
-              )}
-            </span>
+                {!isAgent && (
+                  <Button variant="primary" aria-label={t('resources.moreWays')} aria-haspopup="menu" onClick={(e) => setMenu({ mode: 'add', point: menuPoint(e, 'end') })}>
+                    <ChevronDown size={15} />
+                  </Button>
+                )}
+              </span>
+            )}
           </>
         )}
       />
@@ -1201,7 +1219,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
                 ]}
               />
             )}
-            {collectionKey && collectionStore.collections && (
+            {collectionKey && collectionStore.collections && (!collectionView || activeCollection) && (
               <>
                 {collectionStore.collections.length > 0 && (
                   <Select
@@ -1238,6 +1256,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
                 </Button>
               </>
             )}
+            {activeCollection && <span className="text-xs text-ink-3">{t('resources.collections.readOnly')}</span>}
             <span className="flex-1" />
             {((view === 'tree' && tree.children.size > 0) || (view === 'list' && (group !== 'none' || listPackages.length > 0))) && (() => {
               // One button: collapses everything once all is open, otherwise opens everything.
@@ -1302,7 +1321,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
                 { value: 'tree', label: <FolderTree size={15} />, title: t('resources.view.tree') },
               ]}
             />
-            {stuck && (
+            {stuck && !collectionView && (
               <Button variant="primary" size="sm" className="animate-fade-in" onClick={() => setInstall('url')}>
                 <Download size={14} />
                 {t('resources.install')}
@@ -1327,32 +1346,36 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
             <div className="ss-bulk" role="toolbar" aria-label={t('resources.select.count', { count })}>
               <b>{t('resources.select.count', { count })}</b>
               {hiddenCount > 0 && <span className="text-ink-3">{t('resources.select.hidden', { count: hiddenCount })}</span>}
-              <span className="dv" />
-              <Button variant="secondary" size="sm" disabled={toggleMany.isPending} onClick={() => toggleMany.mutate({ names: selectedItems.map((s) => s.flatName), enable: true })}>
-                <CircleCheck size={15} />
-                {t('resources.batchToggle.enable')}
-              </Button>
-              <Button variant="secondary" size="sm" disabled={toggleMany.isPending} onClick={() => setConfirmDisable(selectedItems.map((s) => s.flatName))}>
-                <Power size={15} />
-                {t('resources.batchToggle.disable')}
-              </Button>
-              {!isAgent && (
-                <Button variant="secondary" size="sm" onClick={(e) => setMenu({ mode: 'bulk', names: selectedItems.map((s) => s.flatName), point: menuPoint(e) })}>
-                  <Target size={15} />
-                  {t('resources.setTargets')}
-                </Button>
+              {!collectionView && (
+                <>
+                  <span className="dv" />
+                  <Button variant="secondary" size="sm" disabled={toggleMany.isPending} onClick={() => toggleMany.mutate({ names: selectedItems.map((s) => s.flatName), enable: true })}>
+                    <CircleCheck size={15} />
+                    {t('resources.batchToggle.enable')}
+                  </Button>
+                  <Button variant="secondary" size="sm" disabled={toggleMany.isPending} onClick={() => setConfirmDisable(selectedItems.map((s) => s.flatName))}>
+                    <Power size={15} />
+                    {t('resources.batchToggle.disable')}
+                  </Button>
+                  {!isAgent && (
+                    <Button variant="secondary" size="sm" onClick={(e) => setMenu({ mode: 'bulk', names: selectedItems.map((s) => s.flatName), point: menuPoint(e) })}>
+                      <Target size={15} />
+                      {t('resources.setTargets')}
+                    </Button>
+                  )}
+                  {!isAgent && (
+                    <Button variant="secondary" size="sm" disabled={!selectedItems.some(canMove)} onClick={() => setMoving(moveSkills(selectedItems))}>
+                      <FolderInput size={15} />
+                      {t('move.menu.skill')}
+                    </Button>
+                  )}
+                  <Button variant="secondary" size="sm" onClick={() => setUninstalling(selectedItems)}>
+                    <Trash2 size={15} />
+                    {t('resources.contextMenu.uninstall')}
+                  </Button>
+                  <span className="dv" />
+                </>
               )}
-              {!isAgent && (
-                <Button variant="secondary" size="sm" disabled={!selectedItems.some(canMove)} onClick={() => setMoving(moveSkills(selectedItems))}>
-                  <FolderInput size={15} />
-                  {t('move.menu.skill')}
-                </Button>
-              )}
-              <Button variant="secondary" size="sm" onClick={() => setUninstalling(selectedItems)}>
-                <Trash2 size={15} />
-                {t('resources.contextMenu.uninstall')}
-              </Button>
-              <span className="dv" />
               <button type="button" className="ss-ib" aria-label={t('resources.select.clear')} onClick={() => setSelected(new Set())}>
                 <X size={16} />
               </button>
@@ -1456,7 +1479,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
           )}
 
           <ConfirmDialog
-            open={!!confirmDisable}
+            open={!collectionView && !!confirmDisable}
             title={t(plural('resources.batchToggle.confirmTitle', confirmDisable?.length), { count: confirmDisable?.length ?? 0 })}
             confirmText={t('resources.batchToggle.confirmButton', { count: confirmDisable?.length ?? 0 })}
             variant="danger"
@@ -1481,7 +1504,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
             />
           )}
 
-          {moving && (
+          {!collectionView && moving && (
             <MoveDialog
               skills={moving.skills}
               folder={moving.folder}
@@ -1491,7 +1514,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
               onClose={() => setMoving(null)}
             />
           )}
-          {uninstalling && (
+          {!collectionView && uninstalling && (
             <UninstallDialog
               kind={kind}
               selection={uninstalling}
@@ -1508,10 +1531,10 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
       ) : (
         <TrashPage kind={kind} />
       )}
-      <SyncPreviewModal open={syncOpen} onClose={() => setSyncOpen(false)} kind={kind} />
-      {installTab && <InstallDialog kind={kind} initialTab={installTab === 'url' ? 'url' : 'search'} initialSource={params.get('source') ?? undefined} onClose={() => setInstall(null)} />}
-      {!isAgent && linkOpen && <LinkFolderDialog onClose={() => setLinkOpen(false)} />}
-      {!isAgent && unlinking && <UnlinkFolderDialog link={unlinking} skills={items.filter((s) => s.linkName === unlinking.name)} onClose={() => setUnlinking(null)} />}
+      <SyncPreviewModal open={!collectionView && syncOpen} onClose={() => setSyncOpen(false)} kind={kind} />
+      {!collectionView && installTab && <InstallDialog kind={kind} initialTab={installTab === 'url' ? 'url' : 'search'} initialSource={params.get('source') ?? undefined} onClose={() => setInstall(null)} />}
+      {!collectionView && !isAgent && linkOpen && <LinkFolderDialog onClose={() => setLinkOpen(false)} />}
+      {!collectionView && !isAgent && unlinking && <UnlinkFolderDialog link={unlinking} skills={items.filter((s) => s.linkName === unlinking.name)} onClose={() => setUnlinking(null)} />}
     </div>
   );
 }

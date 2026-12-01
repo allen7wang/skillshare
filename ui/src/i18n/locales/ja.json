@@ -1015,6 +1015,8 @@
   "resources.search.clear": "検索をクリア",
   "resources.search.agents": "エージェントを検索",
   "resources.collections.label": "コレクション",
+  "resources.collections.readOnly": "コレクション内のリソースは読み取り専用です。変更するには「すべてのリソース」を選んでください。",
+  "resources.collections.unavailableView": "このソースではコレクション「{name}」を利用できません。",
   "resources.collections.new": "新しいコレクション",
   "resources.collections.edit": "コレクションを編集",
   "resources.collections.all": "すべてのリソース",

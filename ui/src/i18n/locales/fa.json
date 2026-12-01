@@ -1015,6 +1015,8 @@
   "resources.search.clear": "پاک کردن جستجو",
   "resources.search.agents": "جستجوی عامل‌ها",
   "resources.collections.label": "مجموعه",
+  "resources.collections.readOnly": "منابع در مجموعه فقط خواندنی هستند. برای تغییر آن‌ها «همه منابع» را انتخاب کنید.",
+  "resources.collections.unavailableView": "مجموعهٔ «{name}» برای این منبع در دسترس نیست.",
   "resources.collections.new": "مجموعه جدید",
   "resources.collections.edit": "ویرایش مجموعه",
   "resources.collections.all": "همه منابع",

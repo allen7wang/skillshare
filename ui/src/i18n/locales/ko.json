@@ -1015,6 +1015,8 @@
   "resources.search.clear": "검색 지우기",
   "resources.search.agents": "에이전트 검색",
   "resources.collections.label": "컬렉션",
+  "resources.collections.readOnly": "컬렉션의 리소스는 읽기 전용입니다. 변경하려면 ‘모든 리소스’를 선택하세요.",
+  "resources.collections.unavailableView": "이 소스에서는 ‘{name}’ 컬렉션을 사용할 수 없습니다.",
   "resources.collections.new": "새 컬렉션",
   "resources.collections.edit": "컬렉션 편집",
   "resources.collections.all": "모든 리소스",

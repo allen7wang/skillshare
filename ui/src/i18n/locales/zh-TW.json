@@ -1015,6 +1015,8 @@
   "resources.search.clear": "清除搜尋",
   "resources.search.agents": "搜尋 agents",
   "resources.collections.label": "收藏集",
+  "resources.collections.readOnly": "收藏集中的資源為唯讀。若要變更資源，請選擇「所有資源」。",
+  "resources.collections.unavailableView": "此來源無法使用「{name}」收藏集。",
   "resources.collections.new": "新增收藏集",
   "resources.collections.edit": "編輯收藏集",
   "resources.collections.all": "所有資源",

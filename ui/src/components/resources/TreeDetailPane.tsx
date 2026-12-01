@@ -19,6 +19,7 @@ export type PaneSubject =
 interface Props {
   kind: Skill['kind'];
   subject: PaneSubject;
+  readOnly: boolean;
   busy: boolean;
   /** Turn every listed skill on or off. */
   onToggleAll: (skills: Skill[], enable: boolean) => void;
@@ -55,7 +56,7 @@ function Switch({ on, mixed, label, disabled, onClick }: { on: boolean; mixed?: 
 }
 
 /** Right side of the tree view: what is selected, whether it is on, and where it goes. */
-export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onToggleOne, onSetTargets, onUninstall, move, repoActions, syncedTo }: Props) {
+export default function TreeDetailPane({ kind, subject, readOnly, busy, onToggleAll, onToggleOne, onSetTargets, onUninstall, move, repoActions, syncedTo }: Props) {
   const t = useT();
   const isAgent = kind === 'agent';
   const ItemIcon = isAgent ? Bot : Puzzle;
@@ -101,7 +102,7 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
           <h2 className={`min-w-0 truncate text-lg font-bold tracking-tight ${subject.type === 'multi' ? '' : 'font-mono'}`}>{title}</h2>
           {tracked && <span className="ss-tag shrink-0">tracked</span>}
           <span className="flex-1" />
-          {move && (
+          {!readOnly && move && (
             <Button variant="secondary" size="sm" className="shrink-0" onClick={move.run}>
               <FolderInput size={14} />
               {move.label}
@@ -113,7 +114,7 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
               <ArrowUpRight size={14} />
             </Link>
           )}
-          {subject.type === 'multi' && (
+          {!readOnly && subject.type === 'multi' && (
             <Button variant="secondary" size="sm" className="shrink-0" onClick={onUninstall}>
               <Trash2 size={14} />
               {t('resources.contextMenu.uninstall')}
@@ -127,13 +128,15 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
       <div className="ss-tree-props">
         {skills.length > 0 && <div>
           <span className="lb">{t('resources.col.status')}</span>
-          <Switch
-            on={allOn}
-            mixed={!allOn && !noneOn}
-            label={title}
-            disabled={busy}
-            onClick={() => onToggleAll(skills, !allOn)}
-          />
+          {!readOnly && (
+            <Switch
+              on={allOn}
+              mixed={!allOn && !noneOn}
+              label={title}
+              disabled={busy}
+              onClick={() => onToggleAll(skills, !allOn)}
+            />
+          )}
           <span className="text-[13px] font-semibold">{state}</span>
         </div>}
         {skills.length > 0 && (!isAgent || syncedTo) && (
@@ -162,7 +165,7 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
               </span>
             )}
             <span className="flex-1" />
-            {!isAgent && (
+            {!readOnly && !isAgent && (
               <Button variant="secondary" size="sm" className="shrink-0" onClick={onSetTargets}>
                 <Target size={14} />
                 {t('resources.setTargets')}
@@ -170,7 +173,7 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
             )}
           </div>
         )}
-        {repoActions && (
+        {!readOnly && repoActions && (
           <div>
             <span className="lb">{t('resources.tree.pane.repo')}</span>
             <span className="flex flex-wrap items-center gap-2">{repoActions}</span>
@@ -187,7 +190,7 @@ export default function TreeDetailPane({ kind, subject, busy, onToggleAll, onTog
               <Link to={resourceHref(s)} className={`min-w-0 flex-1 truncate font-mono text-[13px] font-medium hover:underline ${s.disabled ? 'text-ink-3' : ''}`}>
                 {s.name}
               </Link>
-              <Switch on={!s.disabled} label={s.name} disabled={busy} onClick={() => onToggleOne(s)} />
+              {!readOnly && <Switch on={!s.disabled} label={s.name} disabled={busy} onClick={() => onToggleOne(s)} />}
             </div>
           ))}
         </div>

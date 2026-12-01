@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.28.1] - 2026-12-01 (local candidate)
+
+### Bug Fixes
+
+- **Dashboard collection isolation** — selected Skills and Agents collections are read-only. A member of a tracked repository, linked folder or nested package can be inspected without exposing actions that change the entire group. Choose **All resources** to manage installations and sync settings. Collection editing and portable JSON remain available.
+
 ## [0.28.0] - 2026-12-01
 
 ### New Features

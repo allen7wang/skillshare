@@ -79,7 +79,7 @@ const SKILLS = [
 
 function mount(kind: 'skill' | 'agent' = 'skill') {
   return render(
-    <MemoryRouter initialEntries={['/skills']}>
+    <MemoryRouter initialEntries={[kind === 'skill' ? '/skills' : '/agents']}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <I18nProvider><ToastProvider><ResourcesPage kind={kind} /></ToastProvider></I18nProvider>
       </QueryClientProvider>
@@ -480,37 +480,111 @@ describe('Browser collections', () => {
     expect(await screen.findByRole('checkbox', { name: 'one' })).toBeChecked();
   });
 
-  async function selectCollectionFolder() {
-    localStorage.setItem('skillshare:skills-view', 'tree');
-    localStorage.setItem(storeKey, JSON.stringify({ version: 1, collections: [{ name: 'Review', members: ['local/one'] }] }));
-    mount();
+  async function chooseReview(members: string[], view: 'tree' | 'list' | 'cards', kind: Skill['kind'] = 'skill') {
+    localStorage.setItem('skillshare:skills-view', view);
+    const key = collectionStorageKey(BASE, scope, kind)!;
+    localStorage.setItem(key, JSON.stringify({ version: 1, collections: [{ name: 'Review', members }] }));
+    mount(kind);
     fireEvent.click(await screen.findByRole('combobox', { name: 'Collection' }));
-    fireEvent.mouseDown(await screen.findByRole('option', { name: 'Review (1/1)' }));
-    fireEvent.click(await row('local'));
+    fireEvent.mouseDown(await screen.findByRole('option', { name: `Review (${members.length}/${members.length})` }));
+    await screen.findByRole('button', { name: 'Edit collection' });
   }
 
-  it('sets targets only for the visible collection member, not the physical folder', async () => {
-    vi.mocked(api.availableTargets).mockResolvedValue({ targets: [{ name: 'claude', installed: true }] } as Awaited<ReturnType<typeof api.availableTargets>>);
-    await selectCollectionFolder();
-    fireEvent.click(await screen.findByRole('button', { name: 'Set targets' }));
-    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'claude' }));
-    await waitFor(() => expect(api.setSkillTargets).toHaveBeenCalledWith('local__one', 'claude'));
-    expect(api.setSkillTargets).toHaveBeenCalledTimes(1);
-    expect(api.batchSetTargets).not.toHaveBeenCalled();
+  it.each(['list', 'cards'] as const)('blocks row, group and bulk writes from a partial collection in %s view', async (view) => {
+    const paths = [
+      '_repo/alpha', '_repo/beta', 'local/one', 'local/two', 'team/shared', 'team/other',
+      'pack', 'pack/child', 'pack/hidden',
+    ];
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: paths.map(path => at(path, {
+      sourcePath: scope.source + '/' + path,
+      ...(path.startsWith('team/') ? { linkName: 'team', linkTarget: '/fixture/shared' } : {}),
+    })) });
+    await chooseReview(['_repo/alpha', 'local/one', 'team/shared', 'pack', 'pack/child'], view);
+    expect(screen.queryByRole('link', { name: 'beta' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'hidden' })).toBeNull();
+    for (const name of ['alpha', 'pack', 'child']) {
+      fireEvent.contextMenu(screen.getByRole('link', { name }));
+      expect(screen.queryByRole('menu')).toBeNull();
+    }
+    fireEvent.contextMenu(screen.getByText('repo', { selector: 'b' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Actions|Repo actions|Unlink|Sync skills|Install)$/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'alpha' }));
+    const bar = screen.getByRole('toolbar');
+    expect(within(bar).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(within(bar).queryByRole('button', { name: /Enable|Disable|Uninstall|Move|Set targets/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Group and sort' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Folder' }));
+    fireEvent.contextMenu(screen.getByText('local', { selector: 'b' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Actions|Unlink)$/ })).toBeNull();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), { target: { value: 'no-such-member' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('checkbox', { name: 'alpha' })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: 'beta' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Collection' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'beta' })).not.toBeChecked();
+    expect(screen.getAllByRole('button', { name: 'Actions' }).length).toBeGreaterThan(0);
+    expect(api.batchUninstall).not.toHaveBeenCalled();
+    expect(api.removeSourceLink).not.toHaveBeenCalled();
   });
 
-  it('clears a tree folder selection when another tab removes the active collection', async () => {
-    await selectCollectionFolder();
-    expect(await screen.findByRole('button', { name: 'Set targets' })).toBeInTheDocument();
+  it('keeps a partial repository and a physical folder read-only in the collection tree', async () => {
+    const paths = ['_repo/alpha', '_repo/beta', 'local/one', 'local/two'];
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: paths.map(path => at(path, { sourcePath: scope.source + '/' + path })) });
+    await chooseReview(['_repo/alpha', 'local/one'], 'tree');
+    for (const name of ['repo', 'local', 'alpha']) {
+      const node = await row(name);
+      fireEvent.click(node);
+      fireEvent.contextMenu(node);
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Uninstall|Move|Set targets|Update repo/ })).toBeNull();
+      expect(screen.queryByRole('switch')).toBeNull();
+    }
+    expect(screen.getByRole('link', { name: 'Open skill' })).toHaveAttribute('href', '/skills/_repo__alpha');
+    fireEvent.click(await row('one'), { ctrlKey: true });
+    expect(screen.queryByRole('button', { name: /Uninstall|Move|Set targets/ })).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(api.setSkillTargets).not.toHaveBeenCalled();
+    expect(api.batchSetTargets).not.toHaveBeenCalled();
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('protects a selected agent and restores the ordinary actions after leaving its collection', async () => {
+    const paths = ['review.md', 'plan.md'];
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: paths.map(path => at(path, { kind: 'agent', sourcePath: scope.agentsSource + '/' + path })) });
+    await chooseReview(['review.md'], 'list', 'agent');
+    const member = screen.getByRole('checkbox', { name: 'review.md' });
+    fireEvent.click(member);
+    expect(screen.queryByRole('checkbox', { name: 'plan.md' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Actions|Enable|Disable|Uninstall|Sync agents|Install)$/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Collection' }));
+    expect(screen.getByRole('checkbox', { name: 'review.md' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'plan.md' }));
+    expect(within(screen.getByRole('toolbar')).getByRole('button', { name: 'Uninstall' })).toBeInTheDocument();
+    expect(api.batchUninstall).not.toHaveBeenCalled();
+  });
+
+  it('requires leaving a collection deleted in another tab before showing the full folder', async () => {
+    await chooseReview(['local/one'], 'tree');
+    fireEvent.click(await row('local'));
+    expect(screen.getByRole('link', { name: 'one' })).toBeInTheDocument();
     const next = JSON.stringify({ version: 1, collections: [] });
     localStorage.setItem(storeKey, next);
     fireEvent(window, new StorageEvent('storage', { key: storeKey, newValue: next }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Set targets' })).toBeNull());
-    fireEvent.click(await row('local'));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), { target: { value: 'nomatch987' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
-    expect(await screen.findByRole('button', { name: 'Set targets' })).toBeInTheDocument();
-    expect(api.setSkillTargets).not.toHaveBeenCalled();
+    const back = await screen.findByRole('button', { name: 'All resources' });
+    expect(screen.queryByRole('treeitem')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sync skills' })).toBeNull();
+    fireEvent.click(back);
+    const folder = await row('local');
+    expect(folder).toHaveAttribute('aria-selected', 'false');
+    fireEvent.click(folder);
+    expect(screen.getByRole('button', { name: 'Set targets' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'two' })).toBeInTheDocument();
     expect(api.batchToggleResources).not.toHaveBeenCalled();
   });
 });

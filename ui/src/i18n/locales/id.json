@@ -1015,6 +1015,8 @@
   "resources.search.clear": "Hapus pencarian",
   "resources.search.agents": "Cari agen",
   "resources.collections.label": "Koleksi",
+  "resources.collections.readOnly": "Sumber daya dalam koleksi hanya dapat dibaca. Pilih “Semua sumber daya” untuk melakukan perubahan.",
+  "resources.collections.unavailableView": "Koleksi “{name}” tidak tersedia untuk sumber ini.",
   "resources.collections.new": "Koleksi baru",
   "resources.collections.edit": "Edit koleksi",
   "resources.collections.all": "Semua sumber daya",

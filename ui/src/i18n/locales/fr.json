@@ -1015,6 +1015,8 @@
   "resources.search.clear": "Effacer la recherche",
   "resources.search.agents": "Rechercher des agents",
   "resources.collections.label": "Collection",
+  "resources.collections.readOnly": "Les ressources d’une collection sont en lecture seule. Choisissez « Toutes les ressources » pour les modifier.",
+  "resources.collections.unavailableView": "La collection « {name} » est indisponible pour cette source.",
   "resources.collections.new": "Nouvelle collection",
   "resources.collections.edit": "Modifier la collection",
   "resources.collections.all": "Toutes les ressources",
