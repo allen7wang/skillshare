@@ -9,6 +9,12 @@ All notable changes to skillshare are documented here. For the full commit histo
 
 ---
 
+## [0.28.0] - 2026-12-01
+
+### New Features
+
+- **Dashboard resource collections** — create named collections of installed skills or agents without moving any files or changing sync settings. Pick a collection to browse your workset in list, card or tree view, edit its members, and see which paths are missing. Export a saved collection as JSON and import it into another browser for review without installing or running any resources. Collections are browser-local and isolated by service, source, and kind.
+
 ## [0.27.1] - 2026-12-01
 
 ### Bug Fixes

@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import type { Skill, SyncMatrixEntry } from '../api/client';
+import type { Overview, Skill, SyncMatrixEntry } from '../api/client';
+import { BASE } from '../api/http';
+import { collectionStorageKey, decodeCollectionStore, encodeCollectionFile } from '../lib/resourceCollections';
 import { I18nProvider } from '../i18n';
 import { ToastProvider } from '../components/Toast';
 import { byTargetOrProject, splitTargets, syncedByTarget } from '../lib/resourceGrouping';
@@ -76,7 +78,7 @@ const SKILLS = [
 ];
 
 function mount(kind: 'skill' | 'agent' = 'skill') {
-  render(
+  return render(
     <MemoryRouter initialEntries={['/skills']}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <I18nProvider><ToastProvider><ResourcesPage kind={kind} /></ToastProvider></I18nProvider>
@@ -355,4 +357,160 @@ describe('Unlink folder', () => {
     expect(api.batchUninstall).not.toHaveBeenCalled();
   });
 
+});
+
+describe('Browser collections', () => {
+  const scope = { configDir: '/fixture/config', source: '/fixture/skills', agentsSource: '/fixture/agents', isProjectMode: false };
+  const storeKey = collectionStorageKey(BASE, scope, 'skill')!;
+  const stored = () => decodeCollectionStore(localStorage.getItem(storeKey));
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    vi.mocked(api.getOverview).mockResolvedValue({ ...scope, mode: 'merge', version: 'dev' } as Overview);
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: [
+      at('local/one', { sourcePath: '/fixture/skills/local/one' }),
+      at('local/two', { sourcePath: '/fixture/skills/local/two' }),
+    ] } as Awaited<ReturnType<typeof api.listSkills>>);
+    vi.mocked(api.diff).mockResolvedValue({ diffs: [] } as unknown as Awaited<ReturnType<typeof api.diff>>);
+    vi.mocked(api.listTargets).mockResolvedValue({ targets: [], sourceSkillCount: 0 });
+    vi.mocked(api.listTrash).mockResolvedValue({ items: [] } as unknown as Awaited<ReturnType<typeof api.listTrash>>);
+    vi.mocked(api.getSyncMatrix).mockResolvedValue({ entries: [] } as unknown as Awaited<ReturnType<typeof api.getSyncMatrix>>);
+  });
+
+  it('saves selected resource references, reopens the collection after remount, and confirms metadata-only deletion', async () => {
+    const view = mount();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'one' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }));
+    const create = await screen.findByRole('dialog', { name: 'New collection' });
+    expect(within(create).getByRole('checkbox', { name: 'local/one' })).toBeChecked();
+    fireEvent.change(within(create).getByLabelText('Collection name'), { target: { value: 'Review' } });
+    fireEvent.click(within(create).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(stored()).toEqual([{ name: 'Review', members: ['local/one'] }]));
+    expect(screen.queryByRole('link', { name: 'two' })).toBeNull();
+
+    view.unmount();
+    mount();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Collection' }));
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'Review (1/1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit collection' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit collection' });
+    fireEvent.click(within(edit).getByRole('button', { name: 'Delete collection' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete collection' });
+    expect(stored()).toEqual([{ name: 'Review', members: ['local/one'] }]);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(stored()).toEqual([{ name: 'Review', members: ['local/one'] }]);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Edit collection' })).getByRole('button', { name: 'Delete collection' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete collection' })).getByRole('button', { name: 'Delete collection' }));
+    await waitFor(() => expect(stored()).toEqual([]));
+    expect(await screen.findByRole('link', { name: 'two' })).toBeInTheDocument();
+    expect(api.batchUninstall).not.toHaveBeenCalled();
+    expect(api.deleteResource).not.toHaveBeenCalled();
+    expect(api.batchToggleResources).not.toHaveBeenCalled();
+  });
+
+  it('retains the latest saved collections and the draft when a stale editor tries to save', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New collection' });
+    fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'My draft' } });
+    const newer = [{ name: 'Another tab', members: ['local/two'] }];
+    localStorage.setItem(storeKey, JSON.stringify({ version: 1, collections: newer }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/changed in another tab/);
+    expect(within(dialog).getByLabelText('Collection name')).toHaveValue('My draft');
+    expect(stored()).toEqual(newer);
+  });
+
+  it('imports references into a draft without installing them or dropping missing members', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New collection' });
+    const draft = { name: 'Portable', members: ['local/one', 'missing/skill'] };
+    const raw = encodeCollectionFile('skill', draft);
+    const file = new File([raw], 'collection.json', { type: 'application/json' });
+    Object.defineProperty(file, 'text', { value: async () => raw });
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    await waitFor(() => expect(within(dialog).getByLabelText('Collection name')).toHaveValue('Portable'));
+    expect(within(dialog).getByRole('checkbox', { name: 'missing/skill' })).toBeChecked();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Search resources to add' }), { target: { value: 'missing/*' } });
+    expect(within(dialog).getByRole('checkbox', { name: 'missing/skill' })).toBeChecked();
+    expect(stored()).toEqual([]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(stored()).toEqual([draft]));
+    expect(api.install).not.toHaveBeenCalled();
+  });
+
+  it('isolates Agents collections and references from Skills in the same service', async () => {
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: [
+      at('local/one', { sourcePath: '/fixture/skills/local/one' }),
+      at('review.md', { kind: 'agent', sourcePath: '/fixture/agents/review.md' }),
+    ] } as Awaited<ReturnType<typeof api.listSkills>>);
+    mount('agent');
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New collection' });
+    expect(within(dialog).queryByRole('checkbox', { name: 'local/one' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'review.md' }));
+    fireEvent.change(within(dialog).getByLabelText('Collection name'), { target: { value: 'Review agents' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const agentKey = collectionStorageKey(BASE, scope, 'agent')!;
+    await waitFor(() => expect(decodeCollectionStore(localStorage.getItem(agentKey))).toEqual([{ name: 'Review agents', members: ['review.md'] }]));
+    expect(stored()).toEqual([]);
+  });
+
+  it('does not allow collections to be saved under a new source while the list is from an old source', async () => {
+    const nextScope = { ...scope, source: '/fixture/new-skills' };
+    vi.mocked(api.getOverview).mockResolvedValue({ ...nextScope, mode: 'merge', version: 'dev' } as Overview);
+    mount();
+    const refresh = await screen.findByRole('button', { name: 'Refresh resources' });
+    expect(screen.queryByRole('button', { name: 'New collection' })).toBeNull();
+    expect(decodeCollectionStore(localStorage.getItem(collectionStorageKey(BASE, nextScope, 'skill')!))).toEqual([]);
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: [
+      at('local/one', { sourcePath: '/fixture/new-skills/local/one' }),
+    ] } as Awaited<ReturnType<typeof api.listSkills>>);
+    fireEvent.click(refresh);
+    expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument();
+  });
+
+  it('keeps existing row selection when clearing non-collection filters', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'one' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), { target: { value: 'nomatch987' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('checkbox', { name: 'one' })).toBeChecked();
+  });
+
+  async function selectCollectionFolder() {
+    localStorage.setItem('skillshare:skills-view', 'tree');
+    localStorage.setItem(storeKey, JSON.stringify({ version: 1, collections: [{ name: 'Review', members: ['local/one'] }] }));
+    mount();
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Collection' }));
+    fireEvent.mouseDown(await screen.findByRole('option', { name: 'Review (1/1)' }));
+    fireEvent.click(await row('local'));
+  }
+
+  it('sets targets only for the visible collection member, not the physical folder', async () => {
+    vi.mocked(api.availableTargets).mockResolvedValue({ targets: [{ name: 'claude', installed: true }] } as Awaited<ReturnType<typeof api.availableTargets>>);
+    await selectCollectionFolder();
+    fireEvent.click(await screen.findByRole('button', { name: 'Set targets' }));
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'claude' }));
+    await waitFor(() => expect(api.setSkillTargets).toHaveBeenCalledWith('local__one', 'claude'));
+    expect(api.setSkillTargets).toHaveBeenCalledTimes(1);
+    expect(api.batchSetTargets).not.toHaveBeenCalled();
+  });
+
+  it('clears a tree folder selection when another tab removes the active collection', async () => {
+    await selectCollectionFolder();
+    expect(await screen.findByRole('button', { name: 'Set targets' })).toBeInTheDocument();
+    const next = JSON.stringify({ version: 1, collections: [] });
+    localStorage.setItem(storeKey, next);
+    fireEvent(window, new StorageEvent('storage', { key: storeKey, newValue: next }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Set targets' })).toBeNull());
+    fireEvent.click(await row('local'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search skills' }), { target: { value: 'nomatch987' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('button', { name: 'Set targets' })).toBeInTheDocument();
+    expect(api.setSkillTargets).not.toHaveBeenCalled();
+    expect(api.batchToggleResources).not.toHaveBeenCalled();
+  });
 });

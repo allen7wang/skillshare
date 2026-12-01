@@ -38,6 +38,12 @@ import { api } from '../api/client';
 import type { Skill, SourceLink } from '../api/client';
 import { queryKeys, staleTimes } from '../lib/queryKeys';
 import { createResourceSearchMatcher } from '../lib/resourceSearch';
+import {
+  collectionStorageKey, collectionResourcesMatchScope, replaceCollection, removeCollection,
+  type CollectionSnapshot, type ResourceCollection, type CollectionWriteResult,
+} from '../lib/resourceCollections';
+import { BASE } from '../api/http';
+import { useResourceCollections } from '../hooks/useResourceCollections';
 import { parseRemoteURL } from '../lib/parseRemoteURL';
 import { folderOf, formatTrackedRepoName, resourceHref } from '../lib/resourceNames';
 import {
@@ -76,12 +82,13 @@ import LinkFolderDialog from '../components/resources/LinkFolderDialog';
 import UnlinkFolderDialog from '../components/resources/UnlinkFolderDialog';
 import TreeSplit from '../components/resources/TreeSplit';
 import ArrangeMenu from '../components/resources/ArrangeMenu';
+import ResourceCollectionDialog from '../components/resources/ResourceCollectionDialog';
 import { buildTree, findFolder, flattenTree, folderPaths, isRepoRoot, rangeIds, selectedSkills, skillsUnder, summarize } from '../components/resources/tree';
 import type { TargetSummary, TreeRow } from '../components/resources/tree';
 import { useToast } from '../components/Toast';
 import TrashPage from './TrashPage';
 import UpdatePage, { countUpdates, updateUnits, useCheckStatuses } from './UpdatePage';
-import { useDiffQuery, useSkillsQuery, useSyncedTargetsQuery } from '../hooks/useSharedQueries';
+import { useDiffQuery, useOverviewQuery, useSkillsQuery, useSyncedTargetsQuery } from '../hooks/useSharedQueries';
 import { invalidate } from '../lib/queryEvents';
 
 type Kind = Skill['kind'];
@@ -99,6 +106,13 @@ type MenuState =
   | { mode: 'bulk'; names: string[]; point: Point }
   | { mode: 'add'; point: Point };
 type SkillsData = { resources: Skill[] };
+type CollectionEditor = {
+  key: string;
+  snapshot: CollectionSnapshot;
+  collections: ResourceCollection[];
+  collection: ResourceCollection | null;
+  seed: string[];
+};
 
 const EMPTY: Skill[] = [];
 // ponytail: "Show more" paging instead of virtualization; add a virtual list if 1000+ rows get slow.
@@ -231,7 +245,17 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const { toast } = useToast();
   const isAgent = kind === 'agent';
 
-  const { data, isPending, error } = useSkillsQuery();
+  const { data, isPending, error, isFetching: refreshingResources, refetch: refreshResources } = useSkillsQuery({ staleTime: staleTimes.overview });
+  const { data: overview, isFetching: refreshingOverview, refetch: refreshOverview } = useOverviewQuery();
+  const expectedCollectionKey = collectionStorageKey(BASE, overview, kind);
+  const scopeMatches = useMemo(() => !!data && collectionResourcesMatchScope(overview, kind, data.resources ?? EMPTY), [data, overview, kind]);
+  const collectionKey = scopeMatches ? expectedCollectionKey : null;
+  const collectionStore = useResourceCollections(collectionKey);
+  const [collectionChoice, setCollectionChoice] = useState<{ key: string; name: string } | null>(null);
+  const [collectionEdit, setCollectionEdit] = useState<CollectionEditor | null>(null);
+  const activeCollection = collectionChoice?.key === collectionKey
+    ? collectionStore.collections?.find((c) => c.name === collectionChoice?.name)
+    : undefined;
   const { data: trashData } = useQuery({
     queryKey: queryKeys.trash,
     queryFn: () => api.listTrash(),
@@ -302,9 +326,28 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   // Skills picked for the move dialog (with how many selected ones cannot move), or a whole folder.
   const [moving, setMoving] = useState<{ skills?: Skill[]; folder?: string; skipped?: number } | null>(null);
   const [confirmDisable, setConfirmDisable] = useState<string[] | null>(null);
+  const selectionWorkset = useMemo(() => activeCollection
+    ? JSON.stringify([collectionKey, activeCollection.name, activeCollection.members])
+    : '', [activeCollection, collectionKey]);
+  const [lastSelectionWorkset, setLastSelectionWorkset] = useState(selectionWorkset);
+  // Also reset before rendering when another tab changes or removes the active
+  // collection, since a selected tree folder could otherwise expand its scope.
+  if (lastSelectionWorkset !== selectionWorkset) {
+    setLastSelectionWorkset(selectionWorkset);
+    setSelected(new Set());
+    setTreeSel(new Set());
+    setAnchor(null);
+    setMenu(null);
+  }
 
   const all = data?.resources ?? EMPTY;
   const items = useMemo(() => all.filter((s) => s.kind === kind), [all, kind]);
+  const installedPaths = useMemo(() => new Set(items.map((s) => s.relPath)), [items]);
+  const collectionItems = useMemo(() => {
+    if (!activeCollection) return items;
+    const members = new Set(activeCollection.members);
+    return items.filter((s) => members.has(s.relPath));
+  }, [items, activeCollection]);
   const sourceLinks = useMemo(() => isAgent ? [] : data?.sourceLinks ?? [], [isAgent, data?.sourceLinks]);
   const linkNames = useMemo(() => sourceLinks.map((l) => l.name), [sourceLinks]);
 
@@ -328,30 +371,30 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const updateCount = useMemo(() => countUpdates(checks, updateUnits(all, kind, data?.linked_repos)), [checks, all, kind, data?.linked_repos]);
   const query = search.trim();
   const isGlob = /[*?]/.test(query);
-  const filtering = query !== '' || source !== 'all' || status !== 'all' || activeTarget !== 'all' || activeFolder !== null;
+  const filtering = query !== '' || source !== 'all' || status !== 'all' || activeTarget !== 'all' || activeFolder !== null || !!activeCollection;
   // Standalone links have no skills to match a filter, so they only show unfiltered.
   const shownLinks = useMemo(() => filtering ? [] : sourceLinks, [filtering, sourceLinks]);
 
   const filtered = useMemo(() => {
     const matchesSearch = createResourceSearchMatcher(query);
-    return sortSkills(items.filter((s) =>
+    return sortSkills(collectionItems.filter((s) =>
       matchesSearch(s) &&
       (source === 'all' || resolveSource(s.type, s.isInRepo) === source) &&
       (status === 'all' || (status === 'disabled') === !!s.disabled) &&
       (activeTarget === 'all' || (targetIndex.get(activeTarget)?.has(s.flatName) ?? false)) &&
       (activeFolder === null || folderOf(s) === activeFolder),
     ), sort);
-  }, [items, query, source, status, sort, activeTarget, targetIndex, activeFolder]);
+  }, [collectionItems, query, source, status, sort, activeTarget, targetIndex, activeFolder]);
 
   const groups = useMemo(() => groupBySource(filtered, shownLinks), [filtered, shownLinks]);
   const folderGroups = useMemo(() => groupByFolder(filtered, shownLinks), [filtered, shownLinks]);
   // Each folder group's skills before filtering, keyed the way groupByFolder keys them (linked folders by link name).
-  const folderPools = useMemo(() => new Map(groupByFolder(items, []).map((g) => [g.key, g.items])), [items]);
+  const folderPools = useMemo(() => new Map(groupByFolder(collectionItems, []).map((g) => [g.key, g.items])), [collectionItems]);
   // Group sizes before filtering, so a filtered header reads "1 / 9 skills".
   const groupTotals = useMemo(() => new Map<string, number>([
-    ...groupBySource(items, []).map((g) => [`g:${g.key}`, g.items.length] as const),
+    ...groupBySource(collectionItems, []).map((g) => [`g:${g.key}`, g.items.length] as const),
     ...[...folderPools].map(([key, list]) => [`f:${key}`, list.length] as const),
-  ]), [items, folderPools]);
+  ]), [collectionItems, folderPools]);
   const tree = useMemo(() => buildTree(filtered, shownLinks), [filtered, shownLinks]);
   const treeRows = useMemo(() => flattenTree(tree, collapsed, filtering), [tree, collapsed, filtering]);
   const shownTreeRows = useMemo(() => {
@@ -367,15 +410,15 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   // Filtering keeps the packages that hold a match, shown as context around it; a folder group takes them only from its own folder.
   const nests = useMemo(() => new Map<string, Nest>(view !== 'list' ? [] :
     (group === 'source' ? groups : group === 'folder' ? folderGroups : [{ key: '', items: filtered }])
-      .map((g) => [g.key, nestSkills(filtering ? sortSkills(withAncestors(g.items, group === 'folder' ? folderPools.get(g.key) ?? g.items : items), sort) : g.items)])),
-  [view, group, groups, folderGroups, filtered, filtering, items, folderPools, sort]);
+      .map((g) => [g.key, nestSkills(filtering ? sortSkills(withAncestors(g.items, group === 'folder' ? folderPools.get(g.key) ?? g.items : collectionItems), sort) : g.items)])),
+  [view, group, groups, folderGroups, filtered, filtering, collectionItems, folderPools, sort]);
   const packageNames = useMemo(() => [...nests.values()].flatMap((n) => [...n.children.keys()]), [nests]);
   const listPackages = useMemo(() => packageNames.map(openKey), [packageNames]);
   const matched = useMemo(() => new Set(filtered.map((s) => s.flatName)), [filtered]);
-  const filterKey = JSON.stringify([query, source, status, activeTarget, activeFolder]);
+  const filterKey = JSON.stringify([query, source, status, activeTarget, activeFolder, selectionWorkset]);
   const shutNames = shut.filter === filterKey ? shut.names : new Set<string>();
   const isOpen = (s: Skill) => (filtering ? !shutNames.has(s.flatName) : collapsed.has(openKey(s.flatName)));
-  const byName = useMemo(() => new Map(items.map((s) => [s.flatName, s])), [items]);
+  const byName = useMemo(() => new Map(collectionItems.map((s) => [s.flatName, s])), [collectionItems]);
   const treeSkills = useMemo(() => selectedSkills(tree, treeSel, byName), [tree, treeSel, byName]);
   const paneSubject = useMemo((): PaneSubject => {
     const [only] = treeSel.size === 1 ? treeSel : [];
@@ -386,7 +429,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
     return { type: 'multi', skills: treeSkills };
   }, [tree, treeSel, treeSkills]);
 
-  const selectedItems = useMemo(() => items.filter((s) => selected.has(s.flatName)), [items, selected]);
+  const selectedItems = useMemo(() => collectionItems.filter((s) => selected.has(s.flatName)), [collectionItems, selected]);
   const allSelected = filtered.length > 0 && filtered.every((s) => selected.has(s.flatName));
   const someSelected = !allSelected && filtered.some((s) => selected.has(s.flatName));
   const trashCount = (trashData?.items ?? []).filter((i) => (i.kind ?? 'skill') === kind).length;
@@ -521,7 +564,43 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const resetting = <T,>(set: (v: T) => void) => (v: T) => { set(v); setLimit(STEP); };
   /** Toolbar filters are chips: 'all' is unset, and the chip's clear button goes back to it. */
   const chipOf = (key: string) => ({ clearValue: 'all', clearLabel: t('resources.toolbar.clearFilter', { name: t(key) }) });
-  const clearFilters = () => { setSearch(''); setSource('all'); setStatus('all'); setFolder(null); setLimit(STEP); };
+  const chooseCollection = (name: string) => {
+    setCollectionChoice(name && collectionKey ? { key: collectionKey, name } : null);
+    // A new workset is a new selection, not an implicit bulk operation on hidden resources.
+    setSelected(new Set());
+    setTreeSel(new Set());
+    setAnchor(null);
+    setLimit(STEP);
+  };
+  const clearFilters = () => {
+    setSearch(''); setSource('all'); setStatus('all'); setFolder(null);
+    if (activeCollection) chooseCollection('');
+    else { setCollectionChoice(null); setLimit(STEP); }
+  };
+
+  const openCollection = (collection: ResourceCollection | null) => {
+    if (!collectionKey || !collectionStore.collections) return;
+    setCollectionEdit({
+      key: collectionKey, snapshot: collectionStore.snapshot, collections: collectionStore.collections,
+      collection, seed: (view === 'tree' ? treeSkills : selectedItems).map((s) => s.relPath),
+    });
+  };
+  const saveCollection = (draft: ResourceCollection): CollectionWriteResult => {
+    if (!collectionEdit || collectionEdit.key !== collectionKey) return 'stale';
+    const next = replaceCollection(collectionEdit.collections, collectionEdit.collection?.name ?? null, draft);
+    if (!next) return 'invalid';
+    const result = collectionStore.save(collectionEdit.snapshot, next);
+    if (result === 'saved') chooseCollection(draft.name);
+    return result;
+  };
+  const deleteCollection = (): CollectionWriteResult => {
+    if (!collectionEdit?.collection || collectionEdit.key !== collectionKey) return 'stale';
+    const next = removeCollection(collectionEdit.collections, collectionEdit.collection.name);
+    if (!next) return 'invalid';
+    const result = collectionStore.save(collectionEdit.snapshot, next);
+    if (result === 'saved') chooseCollection('');
+    return result;
+  };
 
   const changeView = (v: ViewType) => {
     setView(v);
@@ -707,7 +786,7 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   };
 
   const pkgOf = (s: Skill, kids: Skill[] | undefined): Pkg | undefined => kids && {
-    count: descendantCount(s, items),
+    count: descendantCount(s, collectionItems),
     matches: descendantCount(s, filtered),
     open: isOpen(s),
   };
@@ -921,7 +1000,12 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
             onToggleOne={(s) => toggleOne.mutate({ s, disable: !s.disabled })}
             onSetTargets={(e) => {
               const point = menuPoint(e);
-              if (subject.type === 'folder') setMenu({ mode: 'folder', path: subject.node.path, summary: summarize(skillsUnder(subject.node)), point });
+              if (subject.type === 'folder') {
+                // In a virtual workset, the pane summarizes only its displayed
+                // resources. Never expand that target change to a physical folder.
+                if (activeCollection) setMenu({ mode: 'bulk', names: subject.skills.map((s) => s.flatName), point });
+                else setMenu({ mode: 'folder', path: subject.node.path, summary: summarize(skillsUnder(subject.node)), point });
+              }
               else if (subject.type === 'skill') setMenu({ mode: 'skill', skill: subject.skill, point });
               else if (subject.type === 'multi') setMenu({ mode: 'bulk', names: subject.skills.map((s) => s.flatName), point });
             }}
@@ -1116,6 +1200,43 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
                     .map(([key, n]) => ({ value: `/${key}`, label: `${folderName(key)} (${n})` })),
                 ]}
               />
+            )}
+            {collectionKey && collectionStore.collections && (
+              <>
+                {collectionStore.collections.length > 0 && (
+                  <Select
+                    className="shrink-0"
+                    prefix={t('resources.collections.label')}
+                    ariaLabel={t('resources.collections.label')}
+                    chip={{ clearValue: '', clearLabel: t('resources.toolbar.clearFilter', { name: t('resources.collections.label') }) }}
+                    value={activeCollection?.name ?? ''}
+                    onChange={chooseCollection}
+                    options={[
+                      { value: '', label: t('resources.collections.all') },
+                      ...collectionStore.collections.map((c) => ({
+                        value: c.name,
+                        label: `${c.name} (${c.members.filter((path) => installedPaths.has(path)).length}/${c.members.length})`,
+                      })),
+                    ]}
+                  />
+                )}
+                <Button variant="secondary" size="sm" onClick={() => openCollection(null)}><Plus size={15} />{t('resources.collections.new')}</Button>
+                {activeCollection && (
+                  <Button variant="secondary" size="sm" onClick={() => openCollection(activeCollection)}>{t('resources.collections.edit')}</Button>
+                )}
+              </>
+            )}
+            {collectionKey && !collectionStore.collections && (
+              <span className="text-xs text-warn" role="status">{t('resources.collections.error.unavailable')}</span>
+            )}
+            {expectedCollectionKey && !scopeMatches && (
+              <>
+                <span className="text-xs text-warn" role="status">{t('resources.collections.scopeMismatch')}</span>
+                <Button variant="secondary" size="sm" loading={refreshingResources || refreshingOverview}
+                  onClick={() => { void Promise.all([refreshResources(), refreshOverview()]); }}>
+                  <RefreshCw size={14} /> {t('resources.collections.refresh')}
+                </Button>
+              </>
             )}
             <span className="flex-1" />
             {((view === 'tree' && tree.children.size > 0) || (view === 'list' && (group !== 'none' || listPackages.length > 0))) && (() => {
@@ -1347,6 +1468,18 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
             onCancel={() => setConfirmDisable(null)}
             message={t('resources.batchToggle.confirmMessage')}
           />
+
+          {collectionEdit && collectionEdit.key === collectionKey && (
+            <ResourceCollectionDialog
+              kind={kind}
+              collection={collectionEdit.collection}
+              seed={collectionEdit.seed}
+              items={items}
+              onSave={saveCollection}
+              onDelete={deleteCollection}
+              onClose={() => setCollectionEdit(null)}
+            />
+          )}
 
           {moving && (
             <MoveDialog
