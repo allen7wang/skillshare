@@ -99,6 +99,8 @@ skillshare ui start --clear-cache
 | **Audit** | 对 skills 和 agents 的安全扫描，按严重程度列出 findings。**Rules** 标签页按类别浏览每一条规则：可以关闭某一条、更改其严重程度、把某个严重程度应用到整个类别、选择扫描 profile（`default`、`strict`、`permissive`），或打开自定义 `audit-rules.yaml` 的编辑器 |
 | **Settings** | 带标签页：**General**（source 路径、sync 模式、外观）、**Backup**（target 文件夹快照、`AGENTS.md` 等文件的早期版本，以及 MCP 配置备份；参见 [`backup`](./backup.md#dashboard)）、**Log**（操作历史）、**Health**（与 [`doctor`](/docs/reference/commands/doctor) 相同的检查）、**Extensions**（同步时的文件转换）、**Files**（`config.yaml`、`.skillignore` 和 `.agentignore` 的直接编辑器；存在 `.skillignore.local` 或 `.agentignore.local` 时，因为它在该文件之后套用、可以覆盖它，编辑器会在上方显示它的规则） |
 
+在已安装的 **Skills** 和 **Agents** 页面中，搜索框可按名称、相对路径、扁平化名称、source 和 frontmatter 描述进行不区分大小写的搜索。包含通配符（`*` 或 `?`）的查询仅匹配名称和路径。即使隐藏描述，也可以按描述搜索。
+
 更改列表旁的 **放弃更改** 会在确认后，将所选 Git 范围内所有已跟踪的文件和暂存区恢复至最后一次提交，并删除未跟踪的文件和文件夹。被 Git 忽略的文件、嵌套 Git 仓库，以及 `root` 范围的 `config.yaml` 都会保留。此操作不会更改提交记录，也不会推送到远程仓库，且无法撤销。**试运行** 只会预览，不会更改文件。仓库必须已有第一次提交，才能放弃更改。
 
 Git 冲突比较使用完整文件版本。可以逐个文件选择本机或远端，也能用 **全部保留本机**／**全部保留远端** 一次选择，再在应用前调整个别文件。选择已删除的一方会在合并中删除该文件。双方的提交历史都会保留；取消不会修改文件。

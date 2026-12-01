@@ -37,7 +37,7 @@ import {
 import { api } from '../api/client';
 import type { Skill, SourceLink } from '../api/client';
 import { queryKeys, staleTimes } from '../lib/queryKeys';
-import { globToRegex } from '../lib/glob';
+import { createResourceSearchMatcher } from '../lib/resourceSearch';
 import { parseRemoteURL } from '../lib/parseRemoteURL';
 import { folderOf, formatTrackedRepoName, resourceHref } from '../lib/resourceNames';
 import {
@@ -333,10 +333,9 @@ export default function ResourcesPage({ kind }: { kind: Kind }) {
   const shownLinks = useMemo(() => filtering ? [] : sourceLinks, [filtering, sourceLinks]);
 
   const filtered = useMemo(() => {
-    const re = query ? globToRegex(query) : null;
-    const glob = /[*?]/.test(query);
+    const matchesSearch = createResourceSearchMatcher(query);
     return sortSkills(items.filter((s) =>
-      (!re || re.test(s.name) || re.test(s.relPath) || re.test(s.flatName) || (!glob && re.test(s.source ?? ''))) &&
+      matchesSearch(s) &&
       (source === 'all' || resolveSource(s.type, s.isInRepo) === source) &&
       (status === 'all' || (status === 'disabled') === !!s.disabled) &&
       (activeTarget === 'all' || (targetIndex.get(activeTarget)?.has(s.flatName) ?? false)) &&

@@ -9,6 +9,12 @@ All notable changes to skillshare are documented here. For the full commit histo
 
 ---
 
+## [0.27.1] - 2026-12-01
+
+### Bug Fixes
+
+- **Dashboard resource search** — plain-text search on the installed Skills and Agents pages now also matches their frontmatter descriptions, even if descriptions are hidden. For example, searching for `PDF reports` finds resources whose descriptions contain that phrase. Existing name, path, source and glob searches keep their behavior.
+
 ## [0.27.0] - 2026-10-26
 
 
