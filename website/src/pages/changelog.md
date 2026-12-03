@@ -9,6 +9,12 @@ All notable changes to skillshare are documented here. For the full commit histo
 
 ---
 
+## [0.28.2] - 2026-12-01 (local candidate)
+
+### Bug Fixes
+
+- **Review missing collection members** — when editing or importing a Skills or Agents collection, you can reselect a missing path you unchecked by mistake. Turn off **Show selected only** to see it again. Save records the paths still checked.
+
 ## [0.28.1] - 2026-12-01 (local candidate)
 
 ### Bug Fixes

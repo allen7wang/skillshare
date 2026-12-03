@@ -367,6 +367,8 @@ describe('Browser collections', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    // jsdom has no scrollIntoView, which the dropdown calls on its focused option.
+    HTMLElement.prototype.scrollIntoView = vi.fn();
     vi.mocked(api.getOverview).mockResolvedValue({ ...scope, mode: 'merge', version: 'dev' } as Overview);
     vi.mocked(api.listSkills).mockResolvedValue({ resources: [
       at('local/one', { sourcePath: '/fixture/skills/local/one' }),
@@ -422,22 +424,51 @@ describe('Browser collections', () => {
     expect(stored()).toEqual(newer);
   });
 
-  it('imports references into a draft without installing them or dropping missing members', async () => {
-    mount();
+  it.each(['skill', 'agent'] as const)('saves the reviewed %s references after undoing a missing path removal', async (kind) => {
+    const installedPath = kind === 'agent' ? 'review.md' : 'local/one';
+    const source = kind === 'agent' ? scope.agentsSource : scope.source;
+    vi.mocked(api.listSkills).mockResolvedValue({ resources: [at(installedPath, { kind, sourcePath: source + '/' + installedPath })] });
+    const key = collectionStorageKey(BASE, scope, kind)!;
+    const saved = () => decodeCollectionStore(localStorage.getItem(key));
+    mount(kind);
     fireEvent.click(await screen.findByRole('button', { name: 'New collection' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New collection' });
-    const draft = { name: 'Portable', members: ['local/one', 'missing/skill'] };
-    const raw = encodeCollectionFile('skill', draft);
+    const editor = await screen.findByRole('dialog', { name: 'New collection' });
+    const dialog = within(editor);
+    const suffix = kind === 'agent' ? '.md' : '';
+    const keep = 'missing/keep' + suffix;
+    const drop = 'missing/drop' + suffix;
+    const untouched = 'missing/untouched' + suffix;
+    const draft = { name: 'Portable', members: [installedPath, keep, drop, untouched] };
+    const raw = encodeCollectionFile(kind, draft);
     const file = new File([raw], 'collection.json', { type: 'application/json' });
     Object.defineProperty(file, 'text', { value: async () => raw });
-    fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: { files: [file] } });
-    await waitFor(() => expect(within(dialog).getByLabelText('Collection name')).toHaveValue('Portable'));
-    expect(within(dialog).getByRole('checkbox', { name: 'missing/skill' })).toBeChecked();
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Search resources to add' }), { target: { value: 'missing/*' } });
-    expect(within(dialog).getByRole('checkbox', { name: 'missing/skill' })).toBeChecked();
-    expect(stored()).toEqual([]);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(stored()).toEqual([draft]));
+    const fileInput = editor.querySelector('input[type="file"]')!;
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await waitFor(() => expect(dialog.getByLabelText('Collection name')).toHaveValue('Portable'));
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Search resources to add' }), { target: { value: 'missing/*' } });
+    expect(dialog.getByRole('checkbox', { name: keep })).toBeChecked();
+    expect(dialog.getByRole('checkbox', { name: drop })).toBeChecked();
+    fireEvent.click(dialog.getByRole('checkbox', { name: keep }));
+    fireEvent.click(dialog.getByRole('checkbox', { name: drop }));
+    expect(dialog.queryByRole('checkbox', { name: keep })).toBeNull();
+
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'Show selected only' }));
+    expect(dialog.getByRole('checkbox', { name: keep })).not.toBeChecked();
+    fireEvent.click(dialog.getByRole('checkbox', { name: keep }));
+    expect(dialog.getByRole('checkbox', { name: drop })).not.toBeChecked();
+    expect(dialog.getByText('Missing: 2')).toBeInTheDocument();
+    expect(saved()).toEqual([]);
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    const expected = [{ name: draft.name, members: [installedPath, keep, untouched] }];
+    await waitFor(() => expect(saved()).toEqual(expected));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit collection' }));
+    const edit = within(await screen.findByRole('dialog', { name: 'Edit collection' }));
+    expect(edit.queryByRole('checkbox', { name: drop })).toBeNull();
+    fireEvent.click(edit.getByRole('checkbox', { name: keep }));
+    expect(edit.getByRole('checkbox', { name: keep })).not.toBeChecked();
+    fireEvent.click(edit.getByRole('button', { name: 'Cancel' }));
+    expect(saved()).toEqual(expected);
     expect(api.install).not.toHaveBeenCalled();
   });
 

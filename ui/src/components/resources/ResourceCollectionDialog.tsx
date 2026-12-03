@@ -36,11 +36,16 @@ interface Props {
 
 const STEP = 100;
 
+function checkedPaths(paths: string[]): Map<string, boolean> {
+  return new Map(paths.map((path) => [path, true]));
+}
+
 /** The dialog edits a draft; no resource operation is performed by importing or saving. */
 export default function ResourceCollectionDialog({ kind, collection, seed, items, onSave, onDelete, onClose }: Props) {
   const t = useT();
   const [name, setName] = useState(collection?.name ?? '');
-  const [members, setMembers] = useState(() => new Set(collection?.members ?? seed));
+  // Keep unchecked paths in the draft so an uninstalled member can be reselected.
+  const [selection, setSelection] = useState(() => checkedPaths(collection?.members ?? seed));
   const [search, setSearch] = useState('');
   const [onlySelected, setOnlySelected] = useState(false);
   const [limit, setLimit] = useState(STEP);
@@ -50,23 +55,21 @@ export default function ResourceCollectionDialog({ kind, collection, seed, items
   const input = useRef<HTMLInputElement>(null);
 
   const installed = useMemo(() => new Set(items.map((s) => s.relPath)), [items]);
-  const missing = useMemo(() => [...members].filter((path) => !installed.has(path)), [members, installed]);
+  const members = useMemo(() => [...selection.keys()].filter((path) => selection.get(path)), [selection]);
+  const missingCount = members.filter((path) => !installed.has(path)).length;
   const sorted = useMemo(() => [...items].sort((a, b) => a.relPath.localeCompare(b.relPath)), [items]);
   const visible = useMemo(() => {
     const matches = createResourceSearchMatcher(search.trim());
-    return sorted.filter((s) => (!onlySelected || members.has(s.relPath)) && matches(s));
-  }, [sorted, search, onlySelected, members]);
+    return sorted.filter((s) => (!onlySelected || selection.get(s.relPath)) && matches(s));
+  }, [sorted, search, onlySelected, selection]);
   const missingVisible = useMemo(() => {
     const query = search.trim();
     const re = query ? globToRegex(query) : null;
-    return re ? missing.filter((path) => re.test(path)) : missing;
-  }, [missing, search]);
+    return [...selection.keys()].filter((path) => !installed.has(path) &&
+      (!onlySelected || selection.get(path)) && (!re || re.test(path)));
+  }, [selection, installed, search, onlySelected]);
 
-  const toggle = (path: string, checked: boolean) => setMembers((prev) => {
-    const next = new Set(prev);
-    if (checked) next.add(path); else next.delete(path);
-    return next;
-  });
+  const toggle = (path: string, checked: boolean) => setSelection((prev) => new Map(prev).set(path, checked));
   const finish = (result: CollectionWriteResult) => {
     if (result === 'saved') onClose();
     else setError(result);
@@ -82,7 +85,7 @@ export default function ResourceCollectionDialog({ kind, collection, seed, items
       const draft = file.size <= MAX_COLLECTION_FILE_BYTES ? parseCollectionFile(await file.text(), kind) : null;
       if (!draft) { setError('importInvalid'); return; }
       setName(draft.name);
-      setMembers(new Set(draft.members));
+      setSelection(checkedPaths(draft.members));
       setSearch('');
       setOnlySelected(true);
       setLimit(STEP);
@@ -121,7 +124,7 @@ export default function ResourceCollectionDialog({ kind, collection, seed, items
     <DialogShell open onClose={onClose} maxWidth="2xl" padding="none" ariaLabel={title}>
       <form className="flex flex-col min-h-0" onSubmit={(event) => {
         event.preventDefault();
-        if (!importing && name.trim()) finish(onSave({ name: name.trim(), members: [...members] }));
+        if (!importing && name.trim()) finish(onSave({ name: name.trim(), members }));
       }}>
         <div className="dh">
           <h2 className="ss-h2">{title}</h2>
@@ -139,8 +142,8 @@ export default function ResourceCollectionDialog({ kind, collection, seed, items
           )}
           <Input label={t('resources.collections.name')} required maxLength={MAX_COLLECTION_NAME} value={name} onChange={(event) => setName(event.target.value)} disabled={importing} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-medium">{t('resources.collections.selected', { count: members.size })}</span>
-            {missing.length > 0 && <span className="text-sm text-warn">{t('resources.collections.missingCount', { count: missing.length })}</span>}
+            <span className="text-sm font-medium">{t('resources.collections.selected', { count: members.length })}</span>
+            {missingCount > 0 && <span className="text-sm text-warn">{t('resources.collections.missingCount', { count: missingCount })}</span>}
           </div>
           <Input value={search} onChange={(event) => { setSearch(event.target.value); setLimit(STEP); }} placeholder={t('resources.collections.search')} aria-label={t('resources.collections.search')} disabled={importing} />
           <Checkbox label={t('resources.collections.onlySelected')} checked={onlySelected} onChange={(checked) => { setOnlySelected(checked); setLimit(STEP); }} disabled={importing} />
@@ -149,10 +152,10 @@ export default function ResourceCollectionDialog({ kind, collection, seed, items
               <div className="font-medium text-xs text-warn">{t('resources.collections.missing')}</div>
             )}
             {missingVisible.slice(0, limit).map((path) => (
-              <Checkbox key={path} label={path} checked={members.has(path)} onChange={(checked) => toggle(path, checked)} disabled={importing} />
+              <Checkbox key={path} label={path} checked={selection.get(path) ?? false} onChange={(checked) => toggle(path, checked)} disabled={importing} />
             ))}
             {visible.slice(0, Math.max(0, limit - missingVisible.length)).map((item) => (
-              <Checkbox key={item.relPath} label={item.relPath} checked={members.has(item.relPath)} onChange={(checked) => toggle(item.relPath, checked)} disabled={importing} />
+              <Checkbox key={item.relPath} label={item.relPath} checked={selection.get(item.relPath) ?? false} onChange={(checked) => toggle(item.relPath, checked)} disabled={importing} />
             ))}
             {missingVisible.length + visible.length === 0 && <p className="text-sm text-ink-3">{t('resources.collections.empty')}</p>}
             {missingVisible.length + visible.length > limit && (

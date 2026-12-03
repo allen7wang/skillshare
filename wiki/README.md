@@ -29,6 +29,7 @@ Completed milestones are recorded here and read only when relevant.
 
 | File | Contents |
 |---|---|
+| [Reviewing missing collection members](history/collection-member-review.md) | 0.28.2 draft correction, entry-point regression and blocked devcontainer acceptance |
 | [Read-only collection views](history/collection-isolation.md) | Scope of the 0.28.1 candidate, regression coverage and pending container acceptance |
 | [Resource collections](history/resource-collections.md) | Product gap analysis, local workset curation, portable references, and acceptance evidence |
 | [OMP native support](history/omp-native-support.md) | Native MCP/Hooks, safe Extension selection, bounded Plugin support and shared-cache blocker |
